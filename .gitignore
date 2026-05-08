@@ -1,0 +1,22 @@
+# Sensitive - never commit
+.env
+.env.*
+credentials.json
+exported-cred.json
+client_secret*.json
+n8n_data/credentials.json
+n8n_data/exported-cred.json
+
+# Docker data volumes
+postgres_data/
+redis_data/
+
+# n8n runtime data
+n8n_data/.n8n/
+n8n_data/database.sqlite
+n8n_data/.cache/
+n8n_data/crash.journal
+
+# OS
+.DS_Store
+Thumbs.db

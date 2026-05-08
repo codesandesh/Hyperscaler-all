@@ -1,0 +1,378 @@
+{
+  "name": "Hyperscaler - Checklist PDF Delivery",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "send-file",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "pdf-send-file-webhook"
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const body = $input.item.json.body || $input.item.json;\n\nconst email = (body.email || '').trim().toLowerCase();\nconst goal  = (body.goal  || '').trim();\n\nif (!email) throw new Error('Webhook payload missing: email');\nif (!goal)  throw new Error('Webhook payload missing: goal');\n\nreturn [{\n  json: {\n    email,\n    goal,\n    firstName:         (body.firstName         || 'there').trim(),\n    company:           (body.company           || '').trim(),\n    role:              (body.role              || '').trim(),\n    submissionId:      (body.submissionId      || '').trim(),\n    checklistFunnelId: (body.checklistFunnelId || '').trim()\n  }\n}];"
+      },
+      "id": "node-extract",
+      "name": "Extract & Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const GOAL_MAP = {\n  'More qualified leads':     'paid_ads102_2199',\n  'Better ad ROI':            'ad_roi203_3312',\n  'Better funnel conversion': 'funnel_conv301_5521',\n  'Not sure yet':             'general_guide401_7734'\n};\n\nconst data   = $input.item.json;\nconst goal   = data.goal;\nconst fileId = GOAL_MAP[goal];\n\nif (!fileId) throw new Error(`Unknown goal: \"${goal}\". Valid goals: ${Object.keys(GOAL_MAP).join(', ')}`);\n\nreturn [{\n  json: {\n    ...data,\n    file_id:  fileId,\n    fileName: fileId + '.pdf'\n  }\n}];"
+      },
+      "id": "node-map-goal",
+      "name": "Map Goal to File ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=INSERT INTO logs.email_delivery_log (submission_id, checklist_funnel_id, email, first_name, file_id, file_name, status) VALUES (NULLIF('{{ $json.submissionId }}',''), NULLIF('{{ $json.checklistFunnelId }}',''), '{{ $json.email }}', '{{ $json.firstName }}', '{{ $json.file_id }}', '{{ $json.fileName }}', 'pending') RETURNING id",
+        "options": {}
+      },
+      "id": "node-create-log",
+      "name": "Create Log Entry",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [920, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-logs",
+          "name": "Hyperscaler Postgres"
+        }
+      }
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const data  = $('Map Goal to File ID').item.json;\nconst logId = $('Create Log Entry').first().json.id;\nreturn [{ json: { ...data, logId } }];"
+      },
+      "id": "node-merge",
+      "name": "Merge Log ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, 300]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE logs.email_delivery_log SET status='processing', processing_started_at=NOW(), updated_at=NOW() WHERE id='{{ $json.logId }}'",
+        "options": {}
+      },
+      "id": "node-log-processing",
+      "name": "Update Log Processing",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1400, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-logs",
+          "name": "Hyperscaler Postgres"
+        }
+      }
+    },
+
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/drive/v3/files",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ `name='${$('Merge Log ID').item.json.fileName}' and '1uV01dtuPOhh5GlnKhM5jk1I1szcFm1VY' in parents and trashed=false` }}"
+            },
+            {
+              "name": "fields",
+              "value": "files(id,name)"
+            },
+            {
+              "name": "pageSize",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-search-drive",
+      "name": "Search Drive by Filename",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1640, 300],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "google-drive-oauth2",
+          "name": "Google Drive account"
+        }
+      }
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const files     = $json.files || [];\nconst mergeData = $('Merge Log ID').item.json;\n\nif (files.length === 0) {\n  throw new Error(`File not found in Drive: ${mergeData.fileName}`);\n}\n\nreturn [{\n  json: {\n    ...mergeData,\n    driveFileId:   files[0].id,\n    driveFileName: files[0].name\n  }\n}];"
+      },
+      "id": "node-check-file",
+      "name": "Check File Found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1880, 300],
+      "onError": "continueErrorOutput"
+    },
+
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.driveFileId }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "node-download-pdf",
+      "name": "Download PDF from Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [2120, 180],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "google-drive-oauth2",
+          "name": "Google Drive account"
+        }
+      }
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const src    = $('Check File Found').item.json;\nconst binary = $input.item.binary || {};\n\nreturn [{\n  json: {\n    email:        src.email,\n    firstName:    src.firstName,\n    company:      src.company,\n    role:         src.role,\n    file_id:      src.file_id,\n    fileName:     src.fileName,\n    submissionId: src.submissionId,\n    logId:        src.logId\n  },\n  binary\n}];"
+      },
+      "id": "node-prepare-email",
+      "name": "Prepare Email Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2360, 180]
+    },
+
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "=Hi {{ $json.firstName }} — your checklist is ready",
+        "emailType": "html",
+        "message": "=<p>Hi {{ $json.firstName }},</p><p>Thank you! Please find your personalized checklist attached.</p>{{ $json.role ? '<p><b>Role:</b> ' + $json.role + '</p>' : '' }}{{ $json.company ? '<p><b>Company:</b> ' + $json.company + '</p>' : '' }}<p>Best,<br>The Hyperscaler Team</p>",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "node-send-email",
+      "name": "Send Email via Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [2600, 180],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail account (deshpane834@gmail.com)"
+        }
+      }
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const logId = $('Prepare Email Data').item.json.logId;\nreturn [{ json: { logId } }];"
+      },
+      "id": "node-restore-logid",
+      "name": "Restore Log ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2840, 180]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE logs.email_delivery_log SET status='sent', sent_at=NOW(), updated_at=NOW() WHERE id='{{ $json.logId }}'",
+        "options": {}
+      },
+      "id": "node-log-sent",
+      "name": "Update Log Sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [3080, 180],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-logs",
+          "name": "Hyperscaler Postgres"
+        }
+      }
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const logId  = $('Merge Log ID').first().json.logId;\nconst errMsg = ($json.error && $json.error.message) ? $json.error.message.replace(/'/g, \"''\") : 'File not found in Drive';\nreturn [{ json: { logId, errorMsg: errMsg, stage: 'file_search' } }];"
+      },
+      "id": "node-prep-search-err",
+      "name": "Prep Search Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1880, 500]
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const logId  = $('Merge Log ID').first().json.logId;\nconst errMsg = ($json.error && $json.error.message) ? $json.error.message.replace(/'/g, \"''\") : 'PDF download failed';\nreturn [{ json: { logId, errorMsg: errMsg, stage: 'pdf_download' } }];"
+      },
+      "id": "node-prep-download-err",
+      "name": "Prep Download Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2120, 500]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE logs.email_delivery_log SET status='error', error_stage='{{ $json.stage }}', error_message='{{ $json.errorMsg }}', failed_at=NOW(), updated_at=NOW() WHERE id='{{ $json.logId }}'",
+        "options": {}
+      },
+      "id": "node-log-file-error",
+      "name": "Update Log File Error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2360, 620],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-logs",
+          "name": "Hyperscaler Postgres"
+        }
+      }
+    },
+
+    {
+      "parameters": {
+        "jsCode": "const logId  = $('Prepare Email Data').item.json.logId;\nconst errMsg = ($json.error && $json.error.message) ? $json.error.message.replace(/'/g, \"''\") : 'Email send failed';\nreturn [{ json: { logId, errorMsg: errMsg, stage: 'email_send' } }];"
+      },
+      "id": "node-prep-email-err",
+      "name": "Prep Email Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2600, 500]
+    },
+
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE logs.email_delivery_log SET status='error', error_stage='{{ $json.stage }}', error_message='{{ $json.errorMsg }}', failed_at=NOW(), updated_at=NOW() WHERE id='{{ $json.logId }}'",
+        "options": {}
+      },
+      "id": "node-log-email-error",
+      "name": "Update Log Email Error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2840, 500],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-logs",
+          "name": "Hyperscaler Postgres"
+        }
+      }
+    }
+  ],
+
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Extract & Validate", "type": "main", "index": 0 }]]
+    },
+    "Extract & Validate": {
+      "main": [[{ "node": "Map Goal to File ID", "type": "main", "index": 0 }]]
+    },
+    "Map Goal to File ID": {
+      "main": [[{ "node": "Create Log Entry", "type": "main", "index": 0 }]]
+    },
+    "Create Log Entry": {
+      "main": [[{ "node": "Merge Log ID", "type": "main", "index": 0 }]]
+    },
+    "Merge Log ID": {
+      "main": [[{ "node": "Update Log Processing", "type": "main", "index": 0 }]]
+    },
+    "Update Log Processing": {
+      "main": [[{ "node": "Search Drive by Filename", "type": "main", "index": 0 }]]
+    },
+    "Search Drive by Filename": {
+      "main": [[{ "node": "Check File Found", "type": "main", "index": 0 }]]
+    },
+    "Check File Found": {
+      "main": [
+        [{ "node": "Download PDF from Drive", "type": "main", "index": 0 }],
+        [{ "node": "Prep Search Error",        "type": "main", "index": 0 }]
+      ]
+    },
+    "Download PDF from Drive": {
+      "main": [
+        [{ "node": "Prepare Email Data", "type": "main", "index": 0 }],
+        [{ "node": "Prep Download Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare Email Data": {
+      "main": [[{ "node": "Send Email via Gmail", "type": "main", "index": 0 }]]
+    },
+    "Send Email via Gmail": {
+      "main": [
+        [{ "node": "Restore Log ID",   "type": "main", "index": 0 }],
+        [{ "node": "Prep Email Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Restore Log ID": {
+      "main": [[{ "node": "Update Log Sent", "type": "main", "index": 0 }]]
+    },
+    "Prep Search Error": {
+      "main": [[{ "node": "Update Log File Error", "type": "main", "index": 0 }]]
+    },
+    "Prep Download Error": {
+      "main": [[{ "node": "Update Log File Error", "type": "main", "index": 0 }]]
+    },
+    "Prep Email Error": {
+      "main": [[{ "node": "Update Log Email Error", "type": "main", "index": 0 }]]
+    }
+  },
+
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "UTC"
+  },
+  "meta": {
+    "instanceId": "bfa881661c018749d441660d36f63fdf552d02437db15de1ed54bb7a572d9e36"
+  },
+  "id": "5",
+  "tags": []
+}

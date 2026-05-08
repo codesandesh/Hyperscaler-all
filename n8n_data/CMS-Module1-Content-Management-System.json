@@ -1,0 +1,534 @@
+{
+  "name": "CMS-01 | Hyperscaler Platform 2 – Content Management System",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cms-content-submit",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "cms-n01",
+      "name": "CMS Webhook Entry",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "hyperscaler-cms-main-wh"
+    },
+    {
+      "parameters": {},
+      "id": "cms-n29",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 520]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  rowId: 'CMS-TEST-001',\n  title: 'Test Post – Manual Run',\n  platforms: ['facebook', 'instagram', 'linkedin'],\n  captions: {\n    facebook:  'Test Facebook caption. Check the link in comments!',\n    instagram: 'Test IG caption 🔥 Tap the link in bio!',\n    linkedin:  'Test LinkedIn caption for professional audience.',\n    twitter:   'Test tweet – something big just dropped!'\n  },\n  hashtags: {\n    facebook:  '#test #brand',\n    instagram: '#test #brand #launch',\n    linkedin:  '#test #business',\n    twitter:   '#test #brand'\n  },\n  media: { fileName: 'Post1.png', url: 'https://picsum.photos/1080/1080', type: 'image' },\n  firstComment: 'Check the link → https://yourwebsite.com',\n  schedule: { datetime: 'immediate', timezone: 'Asia/Kathmandu' },\n  source: 'manual_trigger'\n}}];"
+      },
+      "id": "cms-n30",
+      "name": "Sample Test Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 520]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nif (!body.platforms || !Array.isArray(body.platforms) || body.platforms.length === 0) {\n  throw new Error('At least one platform must be selected.');\n}\nconst valid = ['facebook','instagram','linkedin','twitter'];\nconst platforms = body.platforms.map(p => p.toLowerCase()).filter(p => valid.includes(p));\nif (platforms.length === 0) throw new Error('No valid platforms. Use: facebook, instagram, linkedin, twitter');\nconst now = new Date().toISOString();\nconst schedules = {};\nfor (const p of valid) {\n  const s = body.schedule?.platforms?.[p] || body.schedule?.datetime;\n  schedules[p] = (!s || s === 'immediate' || new Date(s) <= new Date()) ? now : s;\n}\nreturn [{ json: {\n  rowId: body.rowId || null,\n  jobId: 'cms-' + Date.now() + '-' + Math.random().toString(36).substr(2,6),\n  title: body.title || '',\n  platforms,\n  captions: body.captions || {},\n  hashtags: body.hashtags || {},\n  media: body.media || null,\n  firstComment: body.firstComment || '',\n  schedules,\n  source: body.source || 'webhook',\n  submittedAt: now\n}}];"
+      },
+      "id": "cms-n02",
+      "name": "Normalize & Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "fb-check",
+              "leftValue": "={{ $json.platforms.includes('facebook') }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cms-n03",
+      "name": "IF Facebook Selected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.schedules.facebook }}"
+      },
+      "id": "cms-n04",
+      "name": "Wait FB Schedule",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [660, 100],
+      "webhookId": "cms-wait-fb"
+    },
+    {
+      "parameters": {
+        "jsCode": "const https = require('https');\nconst data = $input.first().json;\nconst accessToken = $env.CMS_FB_ACCESS_TOKEN;\nconst pageId = $env.CMS_FB_PAGE_ID;\nconst apiVer = $env.CMS_FB_API_VERSION || 'v18.0';\nconst caption = (data.captions?.facebook || '') + (data.hashtags?.facebook ? '\\n' + data.hashtags.facebook : '');\nlet postId = null;\n\nfunction fbPost(path, body) {\n  return new Promise((resolve, reject) => {\n    const payload = JSON.stringify(body);\n    const req = https.request({\n      hostname: 'graph.facebook.com',\n      path: '/' + apiVer + path,\n      method: 'POST',\n      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }\n    }, res => {\n      let raw = '';\n      res.on('data', c => raw += c);\n      res.on('end', () => {\n        const parsed = JSON.parse(raw || '{}');\n        if (res.statusCode >= 400) {\n          const e = parsed?.error;\n          reject(new Error(`FB ${res.statusCode} | ${e?.type || ''} (#${e?.code}) ${e?.message || raw}`));\n        } else {\n          resolve(parsed);\n        }\n      });\n    });\n    req.on('error', reject);\n    req.write(payload);\n    req.end();\n  });\n}\n\ntry {\n  if (data.media?.url && data.media.type === 'image') {\n    const r = await fbPost('/' + pageId + '/photos', { url: data.media.url, caption, published: true, access_token: accessToken });\n    postId = r.post_id || r.id;\n  } else if (data.media?.url && data.media.type === 'video') {\n    const r = await fbPost('/' + pageId + '/videos', { file_url: data.media.url, description: caption, published: true, access_token: accessToken });\n    postId = r.id;\n  } else {\n    const r = await fbPost('/' + pageId + '/feed', { message: caption, access_token: accessToken });\n    postId = r.id;\n  }\n  if (data.firstComment && postId) {\n    await fbPost('/' + postId + '/comments', { message: data.firstComment, access_token: accessToken });\n  }\n  return [{ json: { ...data, fbResult: { platform: 'facebook', status: 'success', postId, publishedAt: new Date().toISOString() } } }];\n} catch (err) {\n  return [{ json: { ...data, fbResult: { platform: 'facebook', status: 'error', error: err.message, postId: null, publishedAt: new Date().toISOString() } } }];\n}"
+      },
+      "id": "cms-n05",
+      "name": "Publish to Facebook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { ...d, fbResult: { platform: 'facebook', status: 'skipped', postId: null, publishedAt: null } } }];"
+      },
+      "id": "cms-n06",
+      "name": "FB Not Selected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 500]
+    },
+    {
+      "parameters": { "mode": "append", "numberInputs": 2 },
+      "id": "cms-n07",
+      "name": "Merge Facebook Branch",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "ig-check",
+              "leftValue": "={{ $json.platforms.includes('instagram') }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cms-n08",
+      "name": "IF Instagram Selected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.schedules.instagram }}"
+      },
+      "id": "cms-n09",
+      "name": "Wait IG Schedule",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [1540, 100],
+      "webhookId": "cms-wait-ig"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst accessToken = $env.CMS_IG_ACCESS_TOKEN;\nconst igUserId = $env.CMS_IG_USER_ID;\nconst apiVer = $env.CMS_IG_API_VERSION || 'v18.0';\nconst base = `https://graph.facebook.com/${apiVer}`;\nconst caption = (data.captions?.instagram || '') + (data.hashtags?.instagram ? '\\n' + data.hashtags.instagram : '');\nlet mediaId = null;\n\nasync function igRequest(method, url, body) {\n  const opts = { method, url, returnFullResponse: true, ignoreHttpStatusErrors: true };\n  if (body) { opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(body); }\n  const res = await this.helpers.httpRequest(opts);\n  const parsed = typeof res.body === 'string' ? JSON.parse(res.body || '{}') : res.body;\n  if (res.statusCode >= 400) {\n    const e = parsed?.error;\n    throw new Error(`IG ${res.statusCode} | ${e?.type || ''} (#${e?.code}) ${e?.message || JSON.stringify(parsed)}`);\n  }\n  return parsed;\n}\n\ntry {\n  if (!data.media?.url) throw new Error('Instagram requires an image or video. No media URL provided.');\n  const containerBody = { caption, access_token: accessToken };\n  if (data.media.type === 'image') {\n    containerBody.image_url = data.media.url;\n  } else {\n    containerBody.video_url = data.media.url;\n    containerBody.media_type = 'VIDEO';\n  }\n  const cRes = await igRequest.call(this, 'POST', `${base}/${igUserId}/media`, containerBody);\n  const containerId = cRes.id;\n  if (!containerId) throw new Error('No container ID returned from IG media create: ' + JSON.stringify(cRes));\n  if (data.media.type === 'video') {\n    let attempts = 0, sc = 'IN_PROGRESS';\n    while (sc === 'IN_PROGRESS' && attempts < 24) {\n      await new Promise(r => setTimeout(r, 5000));\n      const sRes = await igRequest.call(this, 'GET', `${base}/${containerId}?fields=status_code&access_token=${accessToken}`);\n      sc = sRes.status_code;\n      attempts++;\n    }\n    if (sc !== 'FINISHED') throw new Error(`IG video container not ready. Status: ${sc}`);\n  }\n  const pRes = await igRequest.call(this, 'POST', `${base}/${igUserId}/media_publish`, { creation_id: containerId, access_token: accessToken });\n  mediaId = pRes.id;\n  if (!mediaId) throw new Error('No media ID returned from IG media_publish: ' + JSON.stringify(pRes));\n  if (data.firstComment && mediaId) {\n    await igRequest.call(this, 'POST', `${base}/${mediaId}/comments`, { message: data.firstComment, access_token: accessToken });\n  }\n  return [{ json: { ...data, igResult: { platform: 'instagram', status: 'success', postId: mediaId, publishedAt: new Date().toISOString() } } }];\n} catch (err) {\n  return [{ json: { ...data, igResult: { platform: 'instagram', status: 'error', error: err.message, postId: null, publishedAt: new Date().toISOString() } } }];\n}"
+      },
+      "id": "cms-n10",
+      "name": "Publish to Instagram",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1760, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { ...d, igResult: { platform: 'instagram', status: 'skipped', postId: null, publishedAt: null } } }];"
+      },
+      "id": "cms-n11",
+      "name": "IG Not Selected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 500]
+    },
+    {
+      "parameters": { "mode": "append", "numberInputs": 2 },
+      "id": "cms-n12",
+      "name": "Merge Instagram Branch",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1980, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "li-check",
+              "leftValue": "={{ $json.platforms.includes('linkedin') }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cms-n13",
+      "name": "IF LinkedIn Selected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2200, 300]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.schedules.linkedin }}"
+      },
+      "id": "cms-n14",
+      "name": "Wait LI Schedule",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [2420, 100],
+      "webhookId": "cms-wait-li"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst makeWebhookUrl = $env.CMS_LI_MAKE_WEBHOOK_URL;\nconst caption = (data.captions?.linkedin || '') + (data.hashtags?.linkedin ? '\\n' + data.hashtags.linkedin : '');\n\nif (!makeWebhookUrl || makeWebhookUrl.includes('YOUR_MAKE')) {\n  return [{ json: { ...data, liResult: { platform: 'linkedin', status: 'error', error: 'CMS_LI_MAKE_WEBHOOK_URL not set in .env', postId: null, publishedAt: new Date().toISOString() } } }];\n}\n\ntry {\n  const payload = {\n    rowId:        data.rowId || data.jobId,\n    title:        data.title || '',\n    caption,\n    mediaUrl:     data.media?.url || '',\n    mediaType:    data.media?.type || 'none',\n    firstComment: data.firstComment || ''\n  };\n\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: makeWebhookUrl,\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify(payload),\n    returnFullResponse: true\n  });\n\n  const resBody = typeof res.body === 'string' ? JSON.parse(res.body || '{}') : (res.body || {});\n  const postId = resBody.postId || resBody.id || 'make-posted';\n\n  return [{ json: { ...data, liResult: { platform: 'linkedin', status: 'success', postId, publishedAt: new Date().toISOString() } } }];\n} catch (err) {\n  return [{ json: { ...data, liResult: { platform: 'linkedin', status: 'error', error: err.message, postId: null, publishedAt: new Date().toISOString() } } }];\n}"
+      },
+      "id": "cms-n15",
+      "name": "Publish to LinkedIn",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2640, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { ...d, liResult: { platform: 'linkedin', status: 'skipped', postId: null, publishedAt: null } } }];"
+      },
+      "id": "cms-n16",
+      "name": "LI Not Selected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2420, 500]
+    },
+    {
+      "parameters": { "mode": "append", "numberInputs": 2 },
+      "id": "cms-n17",
+      "name": "Merge LinkedIn Branch",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [2860, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "tw-check",
+              "leftValue": "={{ $json.platforms.includes('twitter') }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cms-n18",
+      "name": "IF Twitter/X Selected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [3080, 300]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.schedules.twitter }}"
+      },
+      "id": "cms-n19",
+      "name": "Wait TW Schedule",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [3300, 100],
+      "webhookId": "cms-wait-tw"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst crypto = require('crypto');\nconst apiKey = $env.CMS_TW_API_KEY;\nconst apiSecret = $env.CMS_TW_API_SECRET;\nconst accessToken = $env.CMS_TW_ACCESS_TOKEN;\nconst accessSecret = $env.CMS_TW_ACCESS_TOKEN_SECRET;\nconst bearerToken = $env.CMS_TW_BEARER_TOKEN;\nconst caption = (data.captions?.twitter || '') + (data.hashtags?.twitter ? ' ' + data.hashtags.twitter : '');\n\nfunction signOAuth1(method, url, params) {\n  const op = {\n    oauth_consumer_key: apiKey,\n    oauth_nonce: crypto.randomBytes(16).toString('hex'),\n    oauth_signature_method: 'HMAC-SHA1',\n    oauth_timestamp: Math.floor(Date.now() / 1000).toString(),\n    oauth_token: accessToken,\n    oauth_version: '1.0'\n  };\n  const all = { ...params, ...op };\n  const base = [\n    method.toUpperCase(),\n    encodeURIComponent(url),\n    encodeURIComponent(Object.entries(all).sort(([a],[b]) => a.localeCompare(b)).map(([k,v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&'))\n  ].join('&');\n  const key = `${encodeURIComponent(apiSecret)}&${encodeURIComponent(accessSecret)}`;\n  op.oauth_signature = crypto.createHmac('sha1', key).update(base).digest('base64');\n  return 'OAuth ' + Object.entries(op).map(([k,v]) => `${k}=\"${encodeURIComponent(v)}\"`).join(', ');\n}\n\nlet mediaId = null;\ntry {\n  if (data.media?.url) {\n    const uploadUrl = 'https://upload.twitter.com/1.1/media/upload.json';\n    const mFetch = await this.helpers.httpRequest({ method: 'GET', url: data.media.url, returnFullResponse: true, encoding: 'arraybuffer' });\n    const buf = Buffer.from(mFetch.body);\n    const mediaType = data.media.type === 'video' ? 'video/mp4' : 'image/jpeg';\n    const initP = { command: 'INIT', total_bytes: buf.length.toString(), media_type: mediaType };\n    const initR = await this.helpers.httpRequest({\n      method: 'POST', url: uploadUrl,\n      headers: { 'Authorization': signOAuth1('POST', uploadUrl, initP), 'Content-Type': 'application/x-www-form-urlencoded' },\n      body: new URLSearchParams(initP).toString()\n    });\n    const twMid = JSON.parse(initR).media_id_string;\n    const appendForm = new URLSearchParams({ command: 'APPEND', media_id: twMid, segment_index: '0', media_data: buf.toString('base64') });\n    await this.helpers.httpRequest({\n      method: 'POST', url: uploadUrl,\n      headers: { 'Authorization': signOAuth1('POST', uploadUrl), 'Content-Type': 'application/x-www-form-urlencoded' },\n      body: appendForm.toString()\n    });\n    const finP = { command: 'FINALIZE', media_id: twMid };\n    await this.helpers.httpRequest({\n      method: 'POST', url: uploadUrl,\n      headers: { 'Authorization': signOAuth1('POST', uploadUrl, finP), 'Content-Type': 'application/x-www-form-urlencoded' },\n      body: new URLSearchParams(finP).toString()\n    });\n    mediaId = twMid;\n  }\n  const tweetBody = { text: caption };\n  if (mediaId) tweetBody.media = { media_ids: [mediaId] };\n  const tRes = await this.helpers.httpRequest({\n    method: 'POST', url: 'https://api.twitter.com/2/tweets',\n    headers: { 'Authorization': `Bearer ${bearerToken}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify(tweetBody)\n  });\n  const tweetId = JSON.parse(tRes).data?.id;\n  if (data.firstComment && tweetId) {\n    await this.helpers.httpRequest({\n      method: 'POST', url: 'https://api.twitter.com/2/tweets',\n      headers: { 'Authorization': `Bearer ${bearerToken}`, 'Content-Type': 'application/json' },\n      body: JSON.stringify({ text: data.firstComment, reply: { in_reply_to_tweet_id: tweetId } })\n    });\n  }\n  return [{ json: { ...data, twResult: { platform: 'twitter', status: 'success', postId: tweetId, publishedAt: new Date().toISOString() } } }];\n} catch (err) {\n  return [{ json: { ...data, twResult: { platform: 'twitter', status: 'error', error: err.message, postId: null, publishedAt: new Date().toISOString() } } }];\n}"
+      },
+      "id": "cms-n20",
+      "name": "Publish to Twitter/X",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3520, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: { ...d, twResult: { platform: 'twitter', status: 'skipped', postId: null, publishedAt: null } } }];"
+      },
+      "id": "cms-n21",
+      "name": "TW Not Selected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3300, 500]
+    },
+    {
+      "parameters": { "mode": "append", "numberInputs": 2 },
+      "id": "cms-n22",
+      "name": "Merge Twitter Branch",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [3740, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst results = {\n  facebook:  d.fbResult || { platform: 'facebook',  status: 'not_run' },\n  instagram: d.igResult || { platform: 'instagram', status: 'not_run' },\n  linkedin:  d.liResult || { platform: 'linkedin',  status: 'not_run' },\n  twitter:   d.twResult || { platform: 'twitter',   status: 'not_run' }\n};\nconst all = Object.values(results);\nreturn [{ json: {\n  rowId:       d.rowId,\n  jobId:       d.jobId,\n  title:       d.title,\n  submittedAt: d.submittedAt,\n  completedAt: new Date().toISOString(),\n  summary: {\n    total:      all.filter(r => r.status !== 'skipped' && r.status !== 'not_run').length,\n    successful: all.filter(r => r.status === 'success').length,\n    failed:     all.filter(r => r.status === 'error').length,\n    skipped:    all.filter(r => r.status === 'skipped').length\n  },\n  results\n}}];"
+      },
+      "id": "cms-n23",
+      "name": "Compile All Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3960, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst platforms = ['facebook','instagram','linkedin','twitter'];\nconst logRows = [];\nfor (const p of platforms) {\n  const key = p.substring(0,2) + 'Result';\n  const r = d[key] || d[p + 'Result'];\n  if (!r || r.status === 'not_run') continue;\n  logRows.push({\n    json: {\n      timestamp:   d.completedAt,\n      rowId:       d.rowId || d.jobId,\n      title:       d.title,\n      platform:    p,\n      status:      r.status,\n      postId:      r.postId || '',\n      error:       r.error  || '',\n      triggeredBy: d.source || 'webhook'\n    }\n  });\n}\nreturn logRows.length ? logRows : [{ json: { _noLogs: true } }];"
+      },
+      "id": "cms-n26",
+      "name": "Build Log Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4400, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp":    "={{ $json.timestamp }}",
+            "Row ID":       "={{ $json.rowId }}",
+            "Title":        "={{ $json.title }}",
+            "Platform":     "={{ $json.platform }}",
+            "Status":       "={{ $json.status }}",
+            "Post ID":      "={{ $json.postId }}",
+            "Error Message":"={{ $json.error }}",
+            "Triggered By": "={{ $json.triggeredBy }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "cms-n27",
+      "name": "Append to Publish Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [4620, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "nX7UNfhJV9lr2VpA",
+          "name": "CMS_GoogleSheets_OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Row ID":       "={{ $('Compile All Results').first().json.rowId || $('Compile All Results').first().json.jobId }}",
+            "Status":       "={{ $('Compile All Results').first().json.summary.failed > 0 && $('Compile All Results').first().json.summary.successful === 0 ? 'Failed' : ($('Compile All Results').first().json.summary.successful > 0 ? 'Published' : 'Skipped') }}",
+            "FB Post ID":   "={{ $('Compile All Results').first().json.results.facebook?.postId || '' }}",
+            "IG Post ID":   "={{ $('Compile All Results').first().json.results.instagram?.postId || '' }}",
+            "LI Post ID":   "={{ $('Compile All Results').first().json.results.linkedin?.postId || '' }}",
+            "TW Post ID":   "={{ $('Compile All Results').first().json.results.twitter?.postId || '' }}",
+            "Published At": "={{ $('Compile All Results').first().json.completedAt }}",
+            "Errors":       "={{ Object.values($('Compile All Results').first().json.results).filter(r => r.status === 'error').map(r => r.platform + ': ' + r.error).join('; ') }}"
+          },
+          "matchingColumns": ["Row ID"]
+        },
+        "options": {}
+      },
+      "id": "cms-n28",
+      "name": "Update Content Calendar Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [4840, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "nX7UNfhJV9lr2VpA",
+          "name": "CMS_GoogleSheets_OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "responseCode": 200,
+          "responseData": "={{ JSON.stringify($('Compile All Results').first().json) }}"
+        }
+      },
+      "id": "cms-n25",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [5060, 300]
+    }
+  ],
+  "connections": {
+    "CMS Webhook Entry": {
+      "main": [[{ "node": "Normalize & Validate Input", "type": "main", "index": 0 }]]
+    },
+    "Manual Trigger": {
+      "main": [[{ "node": "Sample Test Data", "type": "main", "index": 0 }]]
+    },
+    "Sample Test Data": {
+      "main": [[{ "node": "Normalize & Validate Input", "type": "main", "index": 0 }]]
+    },
+    "Normalize & Validate Input": {
+      "main": [[{ "node": "IF Facebook Selected", "type": "main", "index": 0 }]]
+    },
+    "IF Facebook Selected": {
+      "main": [
+        [{ "node": "Wait FB Schedule",  "type": "main", "index": 0 }],
+        [{ "node": "FB Not Selected",   "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait FB Schedule": {
+      "main": [[{ "node": "Publish to Facebook", "type": "main", "index": 0 }]]
+    },
+    "Publish to Facebook": {
+      "main": [[{ "node": "Merge Facebook Branch", "type": "main", "index": 0 }]]
+    },
+    "FB Not Selected": {
+      "main": [[{ "node": "Merge Facebook Branch", "type": "main", "index": 1 }]]
+    },
+    "Merge Facebook Branch": {
+      "main": [[{ "node": "IF Instagram Selected", "type": "main", "index": 0 }]]
+    },
+    "IF Instagram Selected": {
+      "main": [
+        [{ "node": "Wait IG Schedule",   "type": "main", "index": 0 }],
+        [{ "node": "IG Not Selected",    "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait IG Schedule": {
+      "main": [[{ "node": "Publish to Instagram", "type": "main", "index": 0 }]]
+    },
+    "Publish to Instagram": {
+      "main": [[{ "node": "Merge Instagram Branch", "type": "main", "index": 0 }]]
+    },
+    "IG Not Selected": {
+      "main": [[{ "node": "Merge Instagram Branch", "type": "main", "index": 1 }]]
+    },
+    "Merge Instagram Branch": {
+      "main": [[{ "node": "IF LinkedIn Selected", "type": "main", "index": 0 }]]
+    },
+    "IF LinkedIn Selected": {
+      "main": [
+        [{ "node": "Wait LI Schedule",  "type": "main", "index": 0 }],
+        [{ "node": "LI Not Selected",   "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait LI Schedule": {
+      "main": [[{ "node": "Publish to LinkedIn", "type": "main", "index": 0 }]]
+    },
+    "Publish to LinkedIn": {
+      "main": [[{ "node": "Merge LinkedIn Branch", "type": "main", "index": 0 }]]
+    },
+    "LI Not Selected": {
+      "main": [[{ "node": "Merge LinkedIn Branch", "type": "main", "index": 1 }]]
+    },
+    "Merge LinkedIn Branch": {
+      "main": [[{ "node": "IF Twitter/X Selected", "type": "main", "index": 0 }]]
+    },
+    "IF Twitter/X Selected": {
+      "main": [
+        [{ "node": "Wait TW Schedule",  "type": "main", "index": 0 }],
+        [{ "node": "TW Not Selected",   "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait TW Schedule": {
+      "main": [[{ "node": "Publish to Twitter/X", "type": "main", "index": 0 }]]
+    },
+    "Publish to Twitter/X": {
+      "main": [[{ "node": "Merge Twitter Branch", "type": "main", "index": 0 }]]
+    },
+    "TW Not Selected": {
+      "main": [[{ "node": "Merge Twitter Branch", "type": "main", "index": 1 }]]
+    },
+    "Merge Twitter Branch": {
+      "main": [[{ "node": "Compile All Results", "type": "main", "index": 0 }]]
+    },
+    "Compile All Results": {
+      "main": [[{ "node": "Build Log Rows", "type": "main", "index": 0 }]]
+    },
+    "Build Log Rows": {
+      "main": [[{ "node": "Append to Publish Log", "type": "main", "index": 0 }]]
+    },
+    "Append to Publish Log": {
+      "main": [[{ "node": "Update Content Calendar Row", "type": "main", "index": 0 }]]
+    },
+    "Update Content Calendar Row": {
+      "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "any",
+    "errorWorkflow": ""
+  },
+  "versionId": "cms-mod1-v1-0",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "hyperscaler-platform2-cms"
+  },
+  "id": "hyperscaler-cms-workflow-001",
+  "tags": [
+    { "id": "cms",           "name": "CMS" },
+    { "id": "hyperscaler",   "name": "Hyperscaler" },
+    { "id": "platform2",     "name": "Platform2" },
+    { "id": "social-media",  "name": "SocialMedia" }
+  ]
+}

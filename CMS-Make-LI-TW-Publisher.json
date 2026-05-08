@@ -1,0 +1,1032 @@
+{
+  "name": "CMS – LinkedIn Publisher",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": 2911897,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": -13,
+          "y": -129
+        },
+        "restore": {
+          "parameters": {
+            "hook": {
+              "label": "My gateway-webhook webhook",
+              "data": {
+                "editable": "true"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          },
+          {
+            "name": "maxResults",
+            "type": "number",
+            "label": "Maximum number of results"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 295,
+          "y": -162
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 3,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 544,
+                  "y": -216
+                }
+              },
+              "routes": [
+                {
+                  "label": "LI Image Post",
+                  "filter": {
+                    "name": "Has Image",
+                    "conditions": [
+                      [
+                        {
+                          "a": "{{1.mediaUrl}}",
+                          "b": "",
+                          "o": "text:notequal"
+                        },
+                        {
+                          "a": "{{1.mediaType}}",
+                          "b": "video",
+                          "o": "text:notequal"
+                        }
+                      ]
+                    ]
+                  },
+                  "flow": [
+                    {
+                      "id": 4,
+                      "module": "linkedin:CreateCompanyImagePost",
+                      "version": 2,
+                      "parameters": {
+                        "__IMTCONN__": 6931699
+                      },
+                      "mapper": {
+                        "url": "{{1.mediaUrl}}",
+                        "title": "{{1.title}}",
+                        "method": "link",
+                        "content": "{{1.caption}}",
+                        "visibility": "PUBLIC",
+                        "organization": "urn:li:organization:111919186",
+                        "feedDistribution": "MAIN_FEED",
+                        "isReshareDisabledByAuthor": false
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 900,
+                          "y": -400
+                        },
+                        "restore": {
+                          "expect": {
+                            "method": {
+                              "label": "Upload by link"
+                            },
+                            "visibility": {
+                              "mode": "chose",
+                              "label": "Anyone"
+                            },
+                            "organization": {
+                              "mode": "edit"
+                            },
+                            "feedDistribution": {
+                              "mode": "chose",
+                              "label": "Main feed"
+                            },
+                            "isReshareDisabledByAuthor": {
+                              "mode": "chose"
+                            }
+                          },
+                          "parameters": {
+                            "__IMTCONN__": {
+                              "data": {
+                                "scoped": "true",
+                                "connection": "linkedin2"
+                              },
+                              "label": "My LinkedIn connection (Sandesh  Neupane)"
+                            }
+                          }
+                        },
+                        "parameters": [
+                          {
+                            "name": "__IMTCONN__",
+                            "type": "account:linkedin2,linkedin-openid",
+                            "label": "Connection",
+                            "required": true
+                          }
+                        ],
+                        "expect": [
+                          {
+                            "name": "organization",
+                            "type": "select",
+                            "label": "Company",
+                            "required": true
+                          },
+                          {
+                            "name": "method",
+                            "type": "select",
+                            "label": "Choose Upload Method",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "upload",
+                                "link"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "title",
+                            "type": "text",
+                            "label": "Title"
+                          },
+                          {
+                            "name": "altText",
+                            "type": "text",
+                            "label": "Alt Text"
+                          },
+                          {
+                            "name": "content",
+                            "type": "text",
+                            "label": "Content",
+                            "required": true
+                          },
+                          {
+                            "name": "visibility",
+                            "type": "select",
+                            "label": "Visibility",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "PUBLIC",
+                                "CONNECTIONS",
+                                "LOGGED_IN"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "feedDistribution",
+                            "type": "select",
+                            "label": "Feed Distribution",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "MAIN_FEED",
+                                "NONE"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "isReshareDisabledByAuthor",
+                            "type": "boolean",
+                            "label": "Is Reshare Disabled",
+                            "required": true
+                          },
+                          {
+                            "name": "url",
+                            "type": "text",
+                            "label": "Image URL",
+                            "required": true
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": 5,
+                      "module": "builtin:BasicFeeder",
+                      "version": 1,
+                      "parameters": {},
+                      "mapper": {
+                        "array": "{{if(1.firstComment != ``; array(1); array())}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1200,
+                          "y": -400
+                        }
+                      }
+                    },
+                    {
+                      "id": 6,
+                      "module": "linkedin:MakeAPICall",
+                      "version": 2,
+                      "parameters": {
+                        "__IMTCONN__": 6931699
+                      },
+                      "mapper": {
+                        "url": "/v2/socialActions/{{4.id}}/comments",
+                        "body": "{\"actor\":\"urn:li:organization:111919186\",\"message\":{\"text\":\"{{1.firstComment}}\"}}",
+                        "method": "POST",
+                        "headers": [
+                          {
+                            "key": "Content-Type ",
+                            "value": "application/json"
+                          }
+                        ],
+                        "sendUnencodedQueryString": false
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1500,
+                          "y": -400
+                        },
+                        "restore": {
+                          "expect": {
+                            "qs": {
+                              "mode": "chose"
+                            },
+                            "method": {
+                              "mode": "chose",
+                              "label": "POST"
+                            },
+                            "headers": {
+                              "mode": "chose",
+                              "items": [
+                                null
+                              ]
+                            },
+                            "sendUnencodedQueryString": {
+                              "mode": "chose"
+                            }
+                          },
+                          "parameters": {
+                            "__IMTCONN__": {
+                              "data": {
+                                "scoped": "true",
+                                "connection": "linkedin2"
+                              },
+                              "label": "My LinkedIn connection (Sandesh  Neupane)"
+                            }
+                          }
+                        },
+                        "parameters": [
+                          {
+                            "name": "__IMTCONN__",
+                            "type": "account:linkedin2,linkedin-openid",
+                            "label": "Connection",
+                            "required": true
+                          }
+                        ],
+                        "expect": [
+                          {
+                            "name": "url",
+                            "type": "text",
+                            "label": "URL",
+                            "required": true
+                          },
+                          {
+                            "name": "method",
+                            "type": "select",
+                            "label": "Method",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "GET",
+                                "POST",
+                                "PUT",
+                                "PATCH",
+                                "DELETE"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "headers",
+                            "spec": [
+                              {
+                                "name": "key",
+                                "type": "text",
+                                "label": "Key"
+                              },
+                              {
+                                "name": "value",
+                                "type": "text",
+                                "label": "Value"
+                              }
+                            ],
+                            "type": "array",
+                            "label": "Headers"
+                          },
+                          {
+                            "name": "qs",
+                            "spec": [
+                              {
+                                "name": "key",
+                                "type": "text",
+                                "label": "Key"
+                              },
+                              {
+                                "name": "value",
+                                "type": "text",
+                                "label": "Value"
+                              }
+                            ],
+                            "type": "array",
+                            "label": "Query String"
+                          },
+                          {
+                            "name": "body",
+                            "type": "any",
+                            "label": "Body"
+                          },
+                          {
+                            "name": "sendUnencodedQueryString",
+                            "type": "boolean",
+                            "label": "Send Unencoded Query String Parameters",
+                            "required": true
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "label": "LI Video Post",
+                  "filter": {
+                    "name": "Has Video",
+                    "conditions": [
+                      [
+                        {
+                          "a": "{{1.mediaUrl}}",
+                          "b": "",
+                          "o": "text:notequal"
+                        },
+                        {
+                          "a": "{{1.mediaType}}",
+                          "b": "video",
+                          "o": "text:equal"
+                        }
+                      ]
+                    ]
+                  },
+                  "flow": [
+                    {
+                      "id": 7,
+                      "module": "linkedin:createOrganizationVideoPost",
+                      "version": 2,
+                      "parameters": {
+                        "__IMTCONN__": 6931699
+                      },
+                      "mapper": {
+                        "url": "{{1.mediaUrl}} ",
+                        "title": "{{1.title}}",
+                        "method": "link",
+                        "content": "{{1.caption}}",
+                        "visibility": "PUBLIC",
+                        "organization": "urn:li:organization:111919186",
+                        "feedDistribution": "MAIN_FEED",
+                        "isReshareDisabledByAuthor": false
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 900,
+                          "y": -150
+                        },
+                        "restore": {
+                          "expect": {
+                            "method": {
+                              "label": "Upload by link"
+                            },
+                            "visibility": {
+                              "mode": "chose",
+                              "label": "Anyone"
+                            },
+                            "organization": {
+                              "mode": "edit"
+                            },
+                            "feedDistribution": {
+                              "mode": "chose",
+                              "label": "Main feed"
+                            },
+                            "isReshareDisabledByAuthor": {
+                              "mode": "chose"
+                            }
+                          },
+                          "parameters": {
+                            "__IMTCONN__": {
+                              "data": {
+                                "scoped": "true",
+                                "connection": "linkedin2"
+                              },
+                              "label": "My LinkedIn connection (Sandesh  Neupane)"
+                            }
+                          }
+                        },
+                        "parameters": [
+                          {
+                            "name": "__IMTCONN__",
+                            "type": "account:linkedin2,linkedin-openid",
+                            "label": "Connection",
+                            "required": true
+                          }
+                        ],
+                        "expect": [
+                          {
+                            "name": "organization",
+                            "type": "select",
+                            "label": "Company",
+                            "required": true
+                          },
+                          {
+                            "name": "method",
+                            "type": "select",
+                            "label": "Choose Upload Method",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "upload",
+                                "link"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "title",
+                            "type": "text",
+                            "label": "Title"
+                          },
+                          {
+                            "name": "content",
+                            "type": "text",
+                            "label": "Content",
+                            "required": true
+                          },
+                          {
+                            "name": "visibility",
+                            "type": "select",
+                            "label": "Visibility",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "PUBLIC",
+                                "LOGGED_IN"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "feedDistribution",
+                            "type": "select",
+                            "label": "Feed Distribution",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "MAIN_FEED",
+                                "NONE"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "isReshareDisabledByAuthor",
+                            "type": "boolean",
+                            "label": "Is Reshare Disabled",
+                            "required": true
+                          },
+                          {
+                            "name": "url",
+                            "type": "text",
+                            "label": "Video URL",
+                            "required": true
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": 8,
+                      "module": "builtin:BasicFeeder",
+                      "version": 1,
+                      "parameters": {},
+                      "mapper": {
+                        "array": "{{if(1.firstComment != ``; array(1); array())}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1200,
+                          "y": -150
+                        }
+                      }
+                    },
+                    {
+                      "id": 9,
+                      "module": "linkedin:MakeAPICall",
+                      "version": 2,
+                      "parameters": {
+                        "__IMTCONN__": 6931699
+                      },
+                      "mapper": {
+                        "url": "/v2/socialActions/{{7.id}}/comments",
+                        "body": "{\"actor\":\"urn:li:organization:111919186\",\"message\":{\"text\":\"{{1.firstComment}}\"}}",
+                        "method": "POST",
+                        "headers": [
+                          {
+                            "key": "Content-Type ",
+                            "value": "application/json"
+                          }
+                        ],
+                        "sendUnencodedQueryString": false
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1500,
+                          "y": -150
+                        },
+                        "restore": {
+                          "expect": {
+                            "qs": {
+                              "mode": "chose"
+                            },
+                            "method": {
+                              "mode": "chose",
+                              "label": "POST"
+                            },
+                            "headers": {
+                              "mode": "chose",
+                              "items": [
+                                null
+                              ]
+                            },
+                            "sendUnencodedQueryString": {
+                              "mode": "chose"
+                            }
+                          },
+                          "parameters": {
+                            "__IMTCONN__": {
+                              "data": {
+                                "scoped": "true",
+                                "connection": "linkedin2"
+                              },
+                              "label": "My LinkedIn connection (Sandesh  Neupane)"
+                            }
+                          }
+                        },
+                        "parameters": [
+                          {
+                            "name": "__IMTCONN__",
+                            "type": "account:linkedin2,linkedin-openid",
+                            "label": "Connection",
+                            "required": true
+                          }
+                        ],
+                        "expect": [
+                          {
+                            "name": "url",
+                            "type": "text",
+                            "label": "URL",
+                            "required": true
+                          },
+                          {
+                            "name": "method",
+                            "type": "select",
+                            "label": "Method",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "GET",
+                                "POST",
+                                "PUT",
+                                "PATCH",
+                                "DELETE"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "headers",
+                            "spec": [
+                              {
+                                "name": "key",
+                                "type": "text",
+                                "label": "Key"
+                              },
+                              {
+                                "name": "value",
+                                "type": "text",
+                                "label": "Value"
+                              }
+                            ],
+                            "type": "array",
+                            "label": "Headers"
+                          },
+                          {
+                            "name": "qs",
+                            "spec": [
+                              {
+                                "name": "key",
+                                "type": "text",
+                                "label": "Key"
+                              },
+                              {
+                                "name": "value",
+                                "type": "text",
+                                "label": "Value"
+                              }
+                            ],
+                            "type": "array",
+                            "label": "Query String"
+                          },
+                          {
+                            "name": "body",
+                            "type": "any",
+                            "label": "Body"
+                          },
+                          {
+                            "name": "sendUnencodedQueryString",
+                            "type": "boolean",
+                            "label": "Send Unencoded Query String Parameters",
+                            "required": true
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "label": "LI Text Post",
+                  "filter": {
+                    "name": "No Media",
+                    "conditions": [
+                      [
+                        {
+                          "a": "{{1.mediaUrl}}",
+                          "b": "",
+                          "o": "text:equal"
+                        }
+                      ]
+                    ]
+                  },
+                  "flow": [
+                    {
+                      "id": 10,
+                      "module": "linkedin:CreateTextShare",
+                      "version": 2,
+                      "parameters": {
+                        "__IMTCONN__": 6931699
+                      },
+                      "mapper": {
+                        "content": "{{1.caption}}",
+                        "visibility": "PUBLIC",
+                        "organization": "urn:li:organization:111919186",
+                        "feedDistribution": "MAIN_FEED",
+                        "isReshareDisabledByAuthor": false
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 923,
+                          "y": 169
+                        },
+                        "restore": {
+                          "expect": {
+                            "type": {
+                              "mode": "chose",
+                              "empty": true
+                            },
+                            "mentions": {
+                              "mode": "chose"
+                            },
+                            "visibility": {
+                              "mode": "chose",
+                              "label": "Public"
+                            },
+                            "organization": {
+                              "mode": "edit"
+                            },
+                            "feedDistribution": {
+                              "mode": "chose",
+                              "label": "Main feed"
+                            },
+                            "isReshareDisabledByAuthor": {
+                              "mode": "chose"
+                            }
+                          },
+                          "parameters": {
+                            "__IMTCONN__": {
+                              "data": {
+                                "scoped": "true",
+                                "connection": "linkedin2"
+                              },
+                              "label": "My LinkedIn connection (Sandesh  Neupane)"
+                            }
+                          }
+                        },
+                        "parameters": [
+                          {
+                            "name": "__IMTCONN__",
+                            "type": "account:linkedin2,linkedin-openid",
+                            "label": "Connection",
+                            "required": true
+                          }
+                        ],
+                        "expect": [
+                          {
+                            "name": "organization",
+                            "type": "select",
+                            "label": "Company",
+                            "required": true
+                          },
+                          {
+                            "name": "content",
+                            "type": "text",
+                            "label": "Content",
+                            "required": true
+                          },
+                          {
+                            "name": "mentions",
+                            "spec": [
+                              {
+                                "name": "entity",
+                                "type": "select",
+                                "label": "Entity",
+                                "options": [
+                                  {
+                                    "label": "Person",
+                                    "value": "member",
+                                    "nested": [
+                                      {
+                                        "help": "For example, `urn:li:person:1234`. Only mention someone with a connection to the authenticated user.",
+                                        "name": "urn",
+                                        "type": "text",
+                                        "label": "Entity URN",
+                                        "required": true
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "label": "Company",
+                                    "value": "company",
+                                    "nested": [
+                                      {
+                                        "help": "For example, `urn:li:organization:123456`.",
+                                        "name": "urn",
+                                        "type": "text",
+                                        "label": "Entity URN",
+                                        "required": true
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "required": true
+                              },
+                              {
+                                "name": "name",
+                                "type": "text",
+                                "label": "Entity Name",
+                                "required": true
+                              },
+                              {
+                                "name": "start",
+                                "type": "number",
+                                "label": "Start",
+                                "required": true
+                              }
+                            ],
+                            "type": "array",
+                            "label": "Mentions"
+                          },
+                          {
+                            "name": "type",
+                            "type": "select",
+                            "label": "Media Type",
+                            "validate": {
+                              "enum": [
+                                "ARTICLE"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "visibility",
+                            "type": "select",
+                            "label": "Visibility",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "PUBLIC",
+                                "LOGGED_IN"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "feedDistribution",
+                            "type": "select",
+                            "label": "Feed Distribution",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "MAIN_FEED",
+                                "NONE"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "isReshareDisabledByAuthor",
+                            "type": "boolean",
+                            "label": "Is Reshare Disabled",
+                            "required": true
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": 11,
+                      "module": "builtin:BasicFeeder",
+                      "version": 1,
+                      "parameters": {},
+                      "mapper": {
+                        "array": "{{if(1.firstComment != ``; array(1); array())}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1200,
+                          "y": 100
+                        }
+                      }
+                    },
+                    {
+                      "id": 12,
+                      "module": "linkedin:MakeAPICall",
+                      "version": 2,
+                      "parameters": {
+                        "__IMTCONN__": 6931699
+                      },
+                      "mapper": {
+                        "url": "/v2/socialActions/{{10.id}}/comments",
+                        "body": "{\"actor\":\"urn:li:organization:111919186\",\"message\":{\"text\":\"{{1.firstComment}}\"}}",
+                        "method": "POST",
+                        "headers": [
+                          {
+                            "key": "Content-Type ",
+                            "value": "application/json"
+                          }
+                        ],
+                        "sendUnencodedQueryString": false
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1518,
+                          "y": 168
+                        },
+                        "restore": {
+                          "expect": {
+                            "qs": {
+                              "mode": "chose"
+                            },
+                            "method": {
+                              "mode": "chose",
+                              "label": "POST"
+                            },
+                            "headers": {
+                              "mode": "chose",
+                              "items": [
+                                null
+                              ]
+                            },
+                            "sendUnencodedQueryString": {
+                              "mode": "chose"
+                            }
+                          },
+                          "parameters": {
+                            "__IMTCONN__": {
+                              "data": {
+                                "scoped": "true",
+                                "connection": "linkedin2"
+                              },
+                              "label": "My LinkedIn connection (Sandesh  Neupane)"
+                            }
+                          }
+                        },
+                        "parameters": [
+                          {
+                            "name": "__IMTCONN__",
+                            "type": "account:linkedin2,linkedin-openid",
+                            "label": "Connection",
+                            "required": true
+                          }
+                        ],
+                        "expect": [
+                          {
+                            "name": "url",
+                            "type": "text",
+                            "label": "URL",
+                            "required": true
+                          },
+                          {
+                            "name": "method",
+                            "type": "select",
+                            "label": "Method",
+                            "required": true,
+                            "validate": {
+                              "enum": [
+                                "GET",
+                                "POST",
+                                "PUT",
+                                "PATCH",
+                                "DELETE"
+                              ]
+                            }
+                          },
+                          {
+                            "name": "headers",
+                            "spec": [
+                              {
+                                "name": "key",
+                                "type": "text",
+                                "label": "Key"
+                              },
+                              {
+                                "name": "value",
+                                "type": "text",
+                                "label": "Value"
+                              }
+                            ],
+                            "type": "array",
+                            "label": "Headers"
+                          },
+                          {
+                            "name": "qs",
+                            "spec": [
+                              {
+                                "name": "key",
+                                "type": "text",
+                                "label": "Key"
+                              },
+                              {
+                                "name": "value",
+                                "type": "text",
+                                "label": "Value"
+                              }
+                            ],
+                            "type": "array",
+                            "label": "Query String"
+                          },
+                          {
+                            "name": "body",
+                            "type": "any",
+                            "label": "Body"
+                          },
+                          {
+                            "name": "sendUnencodedQueryString",
+                            "type": "boolean",
+                            "label": "Send Unencoded Query String Parameters",
+                            "required": true
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": true,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "eu1.make.com",
+    "notes": []
+  }
+}
